@@ -86,6 +86,33 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        Menu::Window(h) => {
+            use smooth_core::layout_wm::Layout;
+            use smooth_core::snap::Tile;
+            let h = *h;
+            let top = smooth_platform::wins::is_topmost(h);
+            vec![
+                i(g::WINDOW, tr("Bring to front"), Act::Window(h)),
+                i(g::PIN, if top { tr("Unpin from top") } else { tr("Always on top") }, Act::TopMost(h, !top)),
+                i(g::BRUSH, tr("Cycle opacity"), Act::CycleOpacity(h)),
+                None,
+                i(g::LEFT, tr("Snap left"), Act::Snap(h, Tile::Left)),
+                i(g::RIGHT, tr("Snap right"), Act::Snap(h, Tile::Right)),
+                i(g::WINDOW, tr("Center"), Act::Snap(h, Tile::Center)),
+                i(g::APPS, tr("Maximize"), Act::Snap(h, Tile::Maximize)),
+                None,
+                i(g::UP, tr("Top left"), Act::Snap(h, Tile::TopLeft)),
+                i(g::UP, tr("Top right"), Act::Snap(h, Tile::TopRight)),
+                i(g::DOWN, tr("Bottom left"), Act::Snap(h, Tile::BottomLeft)),
+                i(g::DOWN, tr("Bottom right"), Act::Snap(h, Tile::BottomRight)),
+                None,
+                i(g::APPS, tr("Master stack"), Act::AutoTile(Layout::MasterStack)),
+                i(g::APPS, tr("Equal columns"), Act::AutoTile(Layout::Columns)),
+                i(g::APPS, tr("2×2 grid"), Act::AutoTile(Layout::Grid)),
+                None,
+                bad(g::CLOSE, tr("Close window"), Act::CloseWindow(h)),
+            ]
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {

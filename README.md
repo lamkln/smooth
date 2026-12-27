@@ -1,26 +1,28 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/lamkln/smooth/releases/latest">Download</a> · <a href="https://github.com/lamkln/smooth/actions">CI builds</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center">Fork of <a href="https://github.com/fursonek/smooth">fursonek/smooth</a> · GPL-3.0 · Smooth on steroids for 72773737x</p>
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
-
-<p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
+> **State: 0.8, Smooth on steroids.** It runs, and it is careful with your taskbar, but it is young, so expect
+> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing. This fork keeps
+> Smooth’s principles — tiny native binary, zero telemetry, crash guard, spring motion — and adds the
+> power-user upgrades below.
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
-previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
-screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
-while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
-sides.
+**The bar** has one island per thing: apps, date and weather, memory, processor (with temperature and GPU load when
+Windows offers them), disks, network, AI plan limits, GitHub activity, screen time, wallpaper. Drag islands and apps to
+reorder them. Icons grow under the pointer, windows show live previews that can be dragged to where the window should go,
+a program that wants you turns amber. Right-click a preview for snap and tile actions. It appears on every screen, at the
+bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only while a window
+reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both sides. **Game Mode**
+(automatic for full-screen games, or manual in Quick settings) hides the bar and pauses polling so games stay smooth.
 
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
@@ -30,11 +32,11 @@ to hide these controls.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
+**The pill** in the middle tracks several live things at once — music, timer or focus, heat, a profile badge, a notification —
+and cycles cleanly instead of dropping the quieter ones. Click it for the home panel:
 
 - player with seeking, timer and focus mode;
-- stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
+- stash (Drop Shelf): copied texts and files you dropped on the pill, with path / folder / remove, ready to drag out again;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
@@ -45,9 +47,17 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
-**Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
-of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
+**Start and search** open with the Windows key: apps, Steam games, settings, files, sums, conversions
+(`50 usd to thb`, `100 km to mi`, `35c to f`, hex/bin), a `>` command runner, window switch/close, snap and auto-tile,
+`port 3000`, system verbs (`flush dns`, `empty bin`, profiles), clipboard transforms, web bangs (`!g`, `!yt`, `!gh`, …),
+`:snippets`, and the web. Ranking forgives a typo. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
+
+**Profiles** (Work / Game / Focus / Chill) live in Quick settings and as `profile work` in Start: glass, quiet hours, Game Mode,
+islands, motion and a Windows power hint in one tap.
+
+**Windows.** Always-on-top (`Win+Ctrl+T`), opacity steps (`Win+Ctrl+O`), and auto-tile (`Win+Ctrl+G` for a 2×2 grid, or Master
+stack / Equal columns from the preview menu).
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 
@@ -64,10 +74,12 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
-and no movement when Windows is told to show no animations.
+Colours follow the wallpaper. *Settings → Appearance* has an Appearance Studio: Adaptive Glass, Frosted Dark, Crisp Light and
+Obsidian Minimal, tint / opacity / radius / scale, motion presets (Snappy, Liquid, Calm, Instant), and Export / Import of a
+theme snippet. Keyboard control everywhere, names and values for screen readers, and no movement when Windows is told to show
+no animations (or when Instant is chosen).
 
-**Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
+**Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, ภาษาไทย, Русский, 日本語,
 简体中文, 繁體中文 and 한국어. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word
 or another language is [a small change](CONTRIBUTING.md#languages).
 
@@ -83,6 +95,9 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
+| right click a preview | snap left / right / center / maximize / quadrants, or close |
+| <kbd>Win</kbd>+<kbd>←</kbd> / <kbd>→</kbd> | snap the front window (when Smooth carries those keys) |
+| <kbd>Win</kbd>+<kbd>Shift</kbd>+arrows | quadrant / maximize / center |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
 Each of these can be handed back to Windows in the settings.
@@ -112,7 +127,9 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Download `smooth.exe` from the [latest release](https://github.com/lamkln/smooth/releases/latest), or grab the `smooth-x64`
+artifact from the latest [GitHub Actions run](https://github.com/lamkln/smooth/actions) on `main` / any PR (CI builds and
+tests on `windows-latest` every time). It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -156,7 +173,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/lamkln/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
@@ -213,4 +230,5 @@ The film and the banner above are code too: see [`film`](film).
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
 MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 
-Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
+This repository is a fork of [fursonek/smooth](https://github.com/fursonek/smooth); upstream authorship and the GPL-3.0 licence are
+preserved. Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

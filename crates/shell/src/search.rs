@@ -3,7 +3,8 @@ use crate::state::*;
 use crate::ui::g;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::snap::Tile;
+use smooth_core::{calc, convert, quickadd, search};
 
 /// Pages of Windows settings people look for, with words they might type.
 const PAGES: &[(&str, &str, char)] = &[
@@ -87,6 +88,72 @@ pub fn pins_changed(st: &mut State) {
         h.more = more.unwrap_or(std::mem::take(&mut h.more));
     }
 }
+fn window_actions(hwnd: isize) -> Vec<(char, &'static str, Act)> {
+    let top = smooth_platform::wins::is_topmost(hwnd);
+    vec![
+        (g::LEFT, tr("Snap left"), Act::Snap(hwnd, Tile::Left)),
+        (g::RIGHT, tr("Snap right"), Act::Snap(hwnd, Tile::Right)),
+        (g::WINDOW, tr("Center"), Act::Snap(hwnd, Tile::Center)),
+        (g::APPS, tr("Maximize"), Act::Snap(hwnd, Tile::Maximize)),
+        (g::PIN, if top { tr("Unpin from top") } else { tr("Always on top") }, Act::TopMost(hwnd, !top)),
+        (g::BRUSH, tr("Cycle opacity"), Act::CycleOpacity(hwnd)),
+        (g::CLOSE, tr("Close window"), Act::CloseWindow(hwnd)),
+    ]
+}
+
+fn command_hits(st: &State, h: smooth_core::commands::Hit) -> Vec<Hit> {
+    use smooth_core::commands::{Sys, Verb};
+    match h.verb {
+        Verb::Port(n) => {
+            let found = smooth_platform::ports::listeners_on(n);
+            if found.is_empty() {
+                return vec![hit(&h.title, tr("Nothing listening"), IconRef::Glyph(g::NETWORK), tr("Command"), Act::None, h.score)];
+            }
+            found
+                .into_iter()
+                .map(|l| {
+                    let name = smooth_platform::ports::process_name(l.pid);
+                    let mut row = hit(&format!("{name} · {} · {}", l.proto, l.local), &tr("End process"), IconRef::Glyph(g::STOP), tr("Port"), Act::EndProcess(l.pid), h.score);
+                    row.more = vec![(g::STOP, tr("End process"), Act::EndProcess(l.pid))];
+                    row
+                })
+                .collect()
+        }
+        Verb::System(sys) => {
+            let act = match sys {
+                Sys::Sleep => Act::Session(Session::Sleep),
+                Sys::Lock => Act::Session(Session::Lock),
+                Sys::Restart => Act::Session(Session::Restart),
+                Sys::Shutdown => Act::Session(Session::ShutDown),
+                Sys::FocusMode => Act::Focus,
+                other => Act::Sys(other),
+            };
+            vec![hit(&h.title, &h.detail, IconRef::Glyph(g::SETTINGS), tr("Command"), act, h.score)]
+        }
+        Verb::Kill(name) => {
+            let mut rows = vec![];
+            for w in &st.wins {
+                let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
+                let label = format!("{} {}", w.title, st.app_name(&id));
+                if search::score(&name, &label).is_some() || id.to_ascii_lowercase().contains(&name) {
+                    rows.push(hit(&w.title, tr("End task"), IconRef::Glyph(g::STOP), tr("Command"), Act::EndTask(id), h.score));
+                }
+            }
+            if rows.is_empty() {
+                rows.push(hit(&h.title, &h.detail, IconRef::Glyph(g::STOP), tr("Command"), Act::None, h.score));
+            }
+            rows
+        }
+        Verb::Clip(c) => vec![hit(&h.title, &h.detail, IconRef::Glyph(g::STASH), tr("Clipboard"), Act::ClipX(c), h.score)],
+        Verb::Bang { url, .. } => vec![hit(&h.title, &h.detail, IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), h.score)],
+        Verb::Snippet { text, .. } => vec![hit(&h.title, &h.detail, IconRef::Glyph(g::STASH), tr("Snippet"), Act::Copy(text), h.score)],
+        Verb::Profile(name) => {
+            let Some(p) = smooth_core::profiles::Profile::parse(&name) else { return vec![] };
+            vec![hit(&h.title, &h.detail, IconRef::Glyph(g::PERSON), tr("Profile"), Act::Profile(p), h.score)]
+        }
+    }
+}
+
 pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
@@ -101,9 +168,18 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         return vec![];
     }
     let mut v = vec![];
+    if let Some(cmd) = convert::run_command(q) {
+        v.push(hit(cmd, tr("Run"), IconRef::Glyph(g::WINDOW), tr("Command"), Act::Run(cmd.into()), 980));
+    }
     if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
         let s = calc::show(x);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
+    }
+    if let Some(c) = convert::convert(q) {
+        v.push(hit(&c.title, &c.detail, IconRef::Glyph(g::CALC), tr("Convert"), Act::Copy(c.title.clone()), 995));
+    }
+    for h in smooth_core::commands::parse(q, &st.cfg.snippets) {
+        v.extend(command_hits(st, h));
     }
     let words: Vec<&str> = q.split_whitespace().collect();
     if let Some(s) = quickadd::timer(q) {
@@ -151,8 +227,30 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if q.chars().count() >= 3 {
             if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
                 let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
-                v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70));
+                let mut h = hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70);
+                h.more = window_actions(w.hwnd);
+                v.push(h);
             }
+        }
+    }
+    // Closing / switching by typing "close …" or a tile verb.
+    if let Some(rest) = q.strip_prefix("close ").or_else(|| q.strip_prefix("kill ")).map(str::trim).filter(|s| s.chars().count() >= 2) {
+        for w in &st.wins {
+            if let Some(s) = search::score(rest, &w.title) {
+                v.push(hit(&w.title, tr("Close window"), IconRef::Glyph(g::CLOSE), tr("Open window"), Act::CloseWindow(w.hwnd), s + 50));
+            }
+        }
+    }
+    for tile in Tile::ALL {
+        if let Some(s) = search::score(q, tr(tile.name())).max(search::score(q, tile.name())) {
+            if st.active != 0 {
+                v.push(hit(tr(tile.name()), tr("Front window"), IconRef::Glyph(g::WINDOW), tr("Command"), Act::Snap(st.active, *tile), s - 20));
+            }
+        }
+    }
+    for layout in smooth_core::layout_wm::Layout::ALL {
+        if let Some(s) = search::score(q, tr(layout.name())).max(search::score(q, layout.name())) {
+            v.push(hit(tr(layout.name()), tr("This monitor"), IconRef::Glyph(g::APPS), tr("Command"), Act::AutoTile(*layout), s - 15));
         }
     }
     if let Some(u) = search::as_url(q) {

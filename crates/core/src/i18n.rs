@@ -238,7 +238,7 @@ macro_rules! languages {
     };
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
-languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
+languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "th" "ru" "ja" "zh-cn" "zh-tw" "ko");
 
 pub fn locales() -> &'static [Locale] {
     &LOCALES
@@ -431,6 +431,7 @@ mod tests {
             ("es-MX", "es"),
             ("de-AT", "de"),
             ("ja-JP", "ja"),
+            ("th-TH", "th"),
             ("sv-SE", "en"),
         ];
         for (name, code) in some {
@@ -447,6 +448,7 @@ mod tests {
             ("es", "jueves, 24 de diciembre", "Diciembre de 2026", "5 ventanas"),
             ("hu", "december 24., csütörtök", "2026. december", "5 ablak"),
             ("vi", "Thứ Năm, 24 tháng 12", "Tháng 12, 2026", "5 cửa sổ"),
+            ("th", "พฤหัสบดีที่ 24 ธันวาคม", "ธันวาคม 2026", "5 หน้าต่าง"),
             ("ja", "12月24日 木曜日", "2026年12月", "5 個のウィンドウ"),
             ("ko", "12월 24일 목요일", "2026년 12월", "창 5개"),
             ("zh-cn", "12月24日 星期四", "2026年12月", "5 个窗口"),

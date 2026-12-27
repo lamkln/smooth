@@ -1195,9 +1195,9 @@ impl App {
                 MotionSpeed::Normal => Speed::Normal,
                 MotionSpeed::Snappy => Speed::Snappy,
             },
-            reduced: !sys.animations,
+            reduced: !sys.animations || cfg.look.motion == smooth_core::config::MotionPreset::Instant,
         };
-        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.st.pal = Palette::new(dark, accent, cfg.look.tint_strength());
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1467,7 +1467,7 @@ impl App {
             wins::fullscreen(front).is_some() && known || wins::game_running()
         };
         let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
-        let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
+        let game = step_aside_game(self.st.cfg.games.step_aside, self.st.cfg.games.force, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
         if game != self.game {
             self.game = game;
             if game {
@@ -1543,7 +1543,8 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        let heat = st.pill() == Pill::Heat;
+        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code || heat)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -2241,8 +2242,8 @@ impl App {
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
 /// instead of opening Smooth's bar and Start menu underneath it.
-fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
-    enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
+fn step_aside_game(enabled: bool, forced: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
+    forced || enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }
 
 /// Start the interface and stay in it until the end.
@@ -2268,20 +2269,22 @@ mod tests {
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.
-        assert!(step_aside_game(true, false, true, true, false));
+        assert!(step_aside_game(true, false, false, true, true, false));
         // Native Start opens over a borderless fullscreen game (still covered) -> stay stepped aside.
-        assert!(step_aside_game(true, true, true, false, true));
+        assert!(step_aside_game(true, false, true, true, false, true));
         // Native Start opens after an exclusive fullscreen game minimizes (not covered) -> stay stepped aside.
-        assert!(step_aside_game(true, true, false, false, true));
+        assert!(step_aside_game(true, false, true, false, false, true));
         // Focus leaves native Start for the desktop or a regular app -> exit game mode.
-        assert!(!step_aside_game(true, true, false, false, false));
-        assert!(!step_aside_game(true, true, true, false, false));
+        assert!(!step_aside_game(true, false, true, false, false, false));
+        assert!(!step_aside_game(true, false, true, true, false, false));
         // Native Start opened outside a game (or over a non-game fullscreen video) -> never enter game mode.
-        assert!(!step_aside_game(true, false, false, false, true));
-        assert!(!step_aside_game(true, false, true, false, true));
+        assert!(!step_aside_game(true, false, false, false, false, true));
+        assert!(!step_aside_game(true, false, false, true, false, true));
         // Disabling the setting exits game mode immediately even while native Start is open.
-        assert!(!step_aside_game(false, true, true, true, false));
-        assert!(!step_aside_game(false, true, true, false, true));
+        assert!(!step_aside_game(false, false, true, true, true, false));
+        assert!(!step_aside_game(false, false, true, true, false, true));
+        // Manual Game Mode hides the bar regardless of what is in front.
+        assert!(step_aside_game(false, true, false, false, false, false));
     }
     #[test]
     fn stale_levels_after_pause_are_ignored() {
@@ -2292,7 +2295,7 @@ mod tests {
         assert_eq!(active_levels(false, true, live), None);
     }
     fn bat(percent: u8, charging: bool, plugged: bool, saver: bool, minutes: Option<u32>) -> power::Battery {
-        power::Battery { percent, charging, plugged, saver, minutes }
+        power::Battery { percent, charging, plugged, saver, minutes, watts: None }
     }
 
     #[test]

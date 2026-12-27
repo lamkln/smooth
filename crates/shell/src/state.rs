@@ -64,6 +64,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    /// Snap / close actions for one open window.
+    Window(isize),
     Bar,
     Power,
     /// The languages to choose from.
@@ -125,6 +127,9 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Opacity,
+    Radius,
+    Scale,
     IconSize,
 }
 
@@ -173,6 +178,28 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// Snap or tile a window into a region of its monitor.
+    Snap(isize, smooth_core::snap::Tile),
+    /// Auto-tile windows on the front window's monitor.
+    AutoTile(smooth_core::layout_wm::Layout),
+    /// Pin or unpin a window above the others.
+    TopMost(isize, bool),
+    /// Cycle the next opacity step for a window.
+    CycleOpacity(isize),
+    /// Apply a desktop profile.
+    Profile(smooth_core::profiles::Profile),
+    /// System power-user verb from Start.
+    Sys(smooth_core::commands::Sys),
+    /// Transform the clipboard text.
+    ClipX(smooth_core::commands::Clip),
+    /// Cycle the closed pill to the next live activity.
+    CyclePill,
+    /// Copy the Appearance Studio snippet to the clipboard.
+    ThemeExport,
+    /// Apply an Appearance snippet from the clipboard.
+    ThemeImport,
+    /// Run a command typed after `>` in Start.
+    Run(String),
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -338,10 +365,16 @@ pub enum Pill {
     Toast,
     Shot,
     Code,
+    /// Temperature crossed the warning threshold.
+    Heat,
     Timer,
+    /// Focus timer is running.
+    Focus,
     Media,
     /// When it starts, and its title.
     Next(i64, String),
+    /// Active desktop profile badge.
+    Profile,
     Idle,
 }
 
@@ -396,6 +429,8 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// Index into the live activity stack for the closed pill face.
+    pub pill_face: usize,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -441,7 +476,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: Palette::new(true, accent, cfg.look.tint_strength()),
             cfg,
             look,
             accent,
@@ -482,6 +517,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            pill_face: 0,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -591,32 +627,74 @@ impl State {
             own
         }
     }
-    pub fn pill(&self) -> Pill {
+    /// Everything that wants a place on the closed pill right now.
+    pub fn live_stack(&self) -> smooth_core::activity::Stack {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
-            Pill::Volume
-        } else if shot.is_some() && shot > toast {
-            // Of these two whichever came last.
-            Pill::Shot
-        } else if toast.is_some() {
-            Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
-            Pill::Code
-        } else if self.timer.is_some() {
-            Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
-            Pill::Media
-        } else if let Some((start, title)) = self.next_event() {
-            Pill::Next(start, title.into())
-        } else if !self.busy_agents().is_empty() {
-            Pill::Agents
-        } else if self.track.is_some() {
-            Pill::Media
-        } else {
-            Pill::Idle
+        let toast = self.toast.as_ref().is_some_and(|t| t.until > now);
+        let shot = self.shot.is_some_and(|s| s.until > now);
+        // Prefer the newer of shot/toast when both are live — still keep both in the stack.
+        let _ = (toast, shot);
+        let heat = self.heat_alert().map(|a| a.level);
+        let focus = self.timer.as_ref().is_some_and(|t| t.focus);
+        let timer = self.timer.is_some() && !focus;
+        let media_playing = self.track.as_ref().is_some_and(|t| t.playing);
+        let media_paused = self.track.is_some() && !media_playing;
+        let profile = self.cfg.profile.map(|p| p.id());
+        let mut stack = smooth_core::activity::Stack::from_parts(
+            self.volume_until.is_some_and(|t| t > now),
+            shot,
+            toast,
+            self.code.as_ref().is_some_and(|c| c.until > now),
+            heat,
+            timer,
+            focus,
+            media_playing,
+            media_paused,
+            self.next_event().is_some(),
+            !self.busy_agents().is_empty(),
+            profile,
+        );
+        stack.set_face(self.pill_face);
+        stack
+    }
+
+    pub fn pill(&self) -> Pill {
+        let stack = self.live_stack();
+        let Some(live) = stack.face() else { return Pill::Idle };
+        match live.kind {
+            smooth_core::activity::Kind::Volume => Pill::Volume,
+            smooth_core::activity::Kind::Shot => Pill::Shot,
+            smooth_core::activity::Kind::Toast => Pill::Toast,
+            smooth_core::activity::Kind::Code => Pill::Code,
+            smooth_core::activity::Kind::Heat => Pill::Heat,
+            smooth_core::activity::Kind::Timer => Pill::Timer,
+            smooth_core::activity::Kind::Focus => Pill::Focus,
+            smooth_core::activity::Kind::Media => Pill::Media,
+            smooth_core::activity::Kind::Next => {
+                if let Some((start, title)) = self.next_event() {
+                    Pill::Next(start, title.into())
+                } else {
+                    Pill::Idle
+                }
+            }
+            smooth_core::activity::Kind::Agents => Pill::Agents,
+            smooth_core::activity::Kind::Profile => Pill::Profile,
         }
+    }
+
+    pub fn cycle_pill(&mut self) {
+        let n = self.live_stack().len();
+        if n > 1 {
+            self.pill_face = (self.pill_face + 1) % n;
+        }
+    }
+    /// Temperature warning from the latest sample, when the setting is on.
+    pub fn heat_alert(&self) -> Option<smooth_core::thermal::Alert> {
+        if !self.cfg.alerts.thermal {
+            return None;
+        }
+        let r = smooth_core::thermal::Reading { cpu_c: self.stats.cpu_temp, gpu_c: self.stats.gpu_temp, gpu_util: self.stats.gpu_util, disk: self.stats.disk_temp };
+        smooth_core::thermal::alert(&r, smooth_core::thermal::Limits { warn_c: self.cfg.alerts.thermal_warn, hot_c: self.cfg.alerts.thermal_hot })
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

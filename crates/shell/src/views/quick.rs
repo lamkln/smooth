@@ -233,8 +233,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
+        let watts = b.watts.map(|w| format!(" · {w:.1} W")).unwrap_or_default();
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
-        ui.text(&(smooth_core::i18n::percent(b.percent) + &left), foot, 12.5, 400, c.dim);
+        ui.text(&(smooth_core::i18n::percent(b.percent) + &watts + &left), foot, 12.5, 400, c.dim);
     } else if let Some(m) = st.in_use.microphone.first() {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
@@ -245,21 +246,26 @@ fn main(ui: &mut Ui, mut a: Rect) {
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let tiles: [(char, &str, Option<bool>, Act); 8] = [
+    let active = st.cfg.profile;
+    let tiles: [(char, &str, Option<bool>, Act); 12] = [
         (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
         (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
+        (g::SPEED, tr("Game Mode"), Some(st.cfg.games.force), Act::Set(Rc::new(|c| c.games.force ^= true))),
         (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
             let dark = c.dark;
             Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
         }),
+        (g::PERSON, tr("Work"), Some(active == Some(smooth_core::profiles::Profile::Work)), Act::Profile(smooth_core::profiles::Profile::Work)),
+        (g::SPEED, tr("Game"), Some(active == Some(smooth_core::profiles::Profile::Game)), Act::Profile(smooth_core::profiles::Profile::Game)),
+        (g::FOCUS, tr("Focus profile"), Some(active == Some(smooth_core::profiles::Profile::Focus)), Act::Profile(smooth_core::profiles::Profile::Focus)),
+        (g::MOON, tr("Chill"), Some(active == Some(smooth_core::profiles::Profile::Chill)), Act::Profile(smooth_core::profiles::Profile::Chill)),
         (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
         (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
         (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
-        (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
         (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
     ];
     let mut it = tiles.into_iter();
-    for _ in 0..2 {
+    for _ in 0..3 {
         for r in a.cut_top(66.0).columns(4, 8.0) {
             if let Some((gl, l, on, act)) = it.next() {
                 small(ui, r, gl, l, on, act);

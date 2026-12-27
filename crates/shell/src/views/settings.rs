@@ -213,8 +213,19 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+            l.toggle(tr("Game Mode"), tr("Hide the bar and pause polling until you turn this off in Quick settings"), cfg.games.force, |c| c.games.force ^= true);
         }
         Page::Look => {
+            l.section(tr("Appearance Studio"));
+            let presets = [
+                (tr("Adaptive Glass"), LookPreset::AdaptiveGlass),
+                (tr("Frosted Dark"), LookPreset::FrostedDark),
+                (tr("Crisp Light"), LookPreset::CrispLight),
+                (tr("Obsidian Minimal"), LookPreset::ObsidianMinimal),
+            ];
+            let items: Vec<_> =
+                presets.into_iter().map(|(label, preset)| (label.to_string(), cfg.look.preset == preset, Act::Set(Rc::new(move |c: &mut Config| c.look.apply_preset(preset))))).collect();
+            l.choose(tr("Preset"), tr("Curated looks; a slider below marks the look as custom"), &items);
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
@@ -226,9 +237,25 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            if let Some(q) = l.row(tr("Opacity"), tr("Extra body on the glass"), 230.0) {
+                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                l.ui.slider(r, cfg.look.opacity / 0.4, None, tr("Opacity"), Slide::Opacity);
+            }
+            if let Some(q) = l.row(tr("Corner radius"), "", 230.0) {
+                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                l.ui.slider(r, (cfg.look.radius - 0.6) / 0.8, None, tr("Corner radius"), Slide::Radius);
+            }
+            if let Some(q) = l.row(tr("Bar scale"), "", 230.0) {
+                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                l.ui.slider(r, (cfg.look.scale - 0.85) / 0.4, None, tr("Bar scale"), Slide::Scale);
+            }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
+            let motions = [(tr("Snappy"), MotionPreset::Snappy), (tr("Liquid"), MotionPreset::Liquid), (tr("Calm"), MotionPreset::Calm), (tr("Instant"), MotionPreset::Instant)];
+            let motion_items: Vec<_> =
+                motions.into_iter().map(|(label, preset)| (label.to_string(), cfg.look.motion == preset, Act::Set(Rc::new(move |c: &mut Config| c.look.apply_motion(preset))))).collect();
+            l.choose(tr("Motion preset"), tr("Curated spring feels"), &motion_items);
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
@@ -236,6 +263,9 @@ fn rows(l: &mut List, p: Page) {
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
+            l.section(tr("Share"));
+            l.button(tr("Export theme"), tr("Copy a TOML snippet to the clipboard"), tr("Export"), Act::ThemeExport);
+            l.button(tr("Import theme"), tr("Apply a snippet from the clipboard"), tr("Import"), Act::ThemeImport);
         }
         Page::Bar => {
             l.section(tr("Position"));
@@ -318,6 +348,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle(tr("Overheat warnings"), tr("The pill warns when CPU, GPU or disk temperatures spike"), cfg.alerts.thermal, |c| c.alerts.thermal ^= true);
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
@@ -355,6 +386,8 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
                 ("Win + Ctrl + V", tr("Sound")),
+                ("Win + ← / →", tr("Snap the front window left or right")),
+                ("Win + Shift + ← / → / ↑ / ↓", tr("Snap to a quadrant, maximize or center")),
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),

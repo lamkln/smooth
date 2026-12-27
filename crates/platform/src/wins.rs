@@ -340,6 +340,151 @@ pub fn resize(h: isize, up: bool) {
         }
     }
 }
+
+/// Pin a window above the others, or unpin it.
+pub fn set_topmost(h: isize, on: bool) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return false;
+        }
+        let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        SetWindowPos(w, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).is_ok()
+    }
+}
+
+pub fn is_topmost(h: isize) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return false;
+        }
+        (GetWindowLongW(w, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0 != 0
+    }
+}
+
+/// Per-window opacity via layered attributes. `255` is fully opaque.
+pub fn set_opacity(h: isize, alpha: u8) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return false;
+        }
+        let ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_LAYERED.0 == 0 {
+            let _ = SetWindowLongW(w, GWL_EXSTYLE, (ex | WS_EX_LAYERED.0) as i32);
+        }
+        SetLayeredWindowAttributes(w, COLORREF(0), alpha, LWA_ALPHA).is_ok()
+    }
+}
+
+pub fn opacity(h: isize) -> u8 {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return 255;
+        }
+        let ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_LAYERED.0 == 0 {
+            return 255;
+        }
+        let (mut key, mut alpha, mut flags) = (COLORREF(0), 0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        if GetLayeredWindowAttributes(w, Some(&mut key), Some(&mut alpha), Some(&mut flags)).is_ok() && flags.contains(LWA_ALPHA) {
+            alpha
+        } else {
+            255
+        }
+    }
+}
+
+/// Move a window to an absolute place on its monitor, accounting for DWM frame insets.
+pub fn place_rect(h: isize, seen: Rect) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return false;
+        }
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let mut frame = RECT::default();
+        let mut place = seen;
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut frame as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
+            let mut outer = RECT::default();
+            if GetWindowRect(w, &mut outer).is_ok() {
+                let (l, t, r, b) = (frame.left - outer.left, frame.top - outer.top, outer.right - frame.right, outer.bottom - frame.bottom);
+                place = rect(seen.x - l as f32, seen.y - t as f32, seen.w + (l + r) as f32, seen.h + (t + b) as f32);
+            }
+        }
+        if IsZoomed(w).as_bool() || IsIconic(w).as_bool() {
+            let _ = ShowWindowAsync(w, SW_RESTORE);
+        }
+        let landing = Landing { monitor: id_of(m), seen, place, maximized: false };
+        move_to(h, &landing)
+    }
+}
+
+/// Tile every non-minimized window among `hwnds` that share the first window's monitor.
+pub fn auto_tile(hwnds: &[isize], layout: smooth_core::layout_wm::Layout) -> usize {
+    let Some(&first) = hwnds.iter().find(|&&h| h != 0) else { return 0 };
+    unsafe {
+        let m = MonitorFromWindow(hwnd(first), MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(m, &mut info).as_bool() {
+            return 0;
+        }
+        let work = from(info.rcWork);
+        let mut on: Vec<isize> = hwnds
+            .iter()
+            .copied()
+            .filter(|&h| h != 0 && IsWindow(Some(hwnd(h))).as_bool() && !IsIconic(hwnd(h)).as_bool())
+            .filter(|&h| MonitorFromWindow(hwnd(h), MONITOR_DEFAULTTONEAREST) == m)
+            .collect();
+        on.dedup();
+        let places = smooth_core::layout_wm::arrange(work, on.len(), layout);
+        let mut n = 0;
+        for (h, r) in on.into_iter().zip(places) {
+            if place_rect(h, r) {
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
+/// Snap or tile a window into a region of its monitor's work area.
+pub fn tile(h: isize, kind: smooth_core::snap::Tile) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return false;
+        }
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(m, &mut i).as_bool() {
+            return false;
+        }
+        if kind == smooth_core::snap::Tile::Maximize {
+            resize(h, true);
+            return true;
+        }
+        let work = from(i.rcWork);
+        let seen = smooth_core::snap::place(work, kind);
+        // Invisible resize borders: keep the visible frame on the tile.
+        let mut frame = RECT::default();
+        let mut place = seen;
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut frame as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
+            let mut outer = RECT::default();
+            if GetWindowRect(w, &mut outer).is_ok() {
+                let (l, t, r, b) = (frame.left - outer.left, frame.top - outer.top, outer.right - frame.right, outer.bottom - frame.bottom);
+                place = rect(seen.x - l as f32, seen.y - t as f32, seen.w + (l + r) as f32, seen.h + (t + b) as f32);
+            }
+        }
+        if IsZoomed(w).as_bool() || IsIconic(w).as_bool() {
+            let _ = ShowWindowAsync(w, SW_RESTORE);
+        }
+        let landing = Landing { monitor: id_of(m), seen, place, maximized: false };
+        move_to(h, &landing)
+    }
+}
 pub fn close(h: isize) {
     unsafe {
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
