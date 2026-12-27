@@ -12,9 +12,7 @@ pub fn rate(bytes_per_sec: f64) -> String {
         x /= 1000.0;
         i += 1;
     }
-    if i == 0 {
-        format!("{:.0} {}", x, UNITS[i])
-    } else if x >= 100.0 {
+    if i == 0 || x >= 100.0 {
         format!("{:.0} {}", x, UNITS[i])
     } else if x >= 10.0 {
         format!("{:.1} {}", x, UNITS[i])
@@ -37,9 +35,7 @@ fn short(bytes_per_sec: f64) -> String {
         x /= 1000.0;
         i += 1;
     }
-    if i == 0 {
-        format!("{:.0}{}", x, UNITS[i])
-    } else if x >= 10.0 {
+    if i == 0 || x >= 10.0 {
         format!("{:.0}{}", x, UNITS[i])
     } else {
         format!("{:.1}{}", x, UNITS[i])

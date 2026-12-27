@@ -227,10 +227,8 @@ fn clip(q: &str) -> Vec<Hit> {
     // Exact short verbs always show.
     let exact = f.replace(' ', "");
     for (name, c) in CLIPS {
-        if norm(name).replace(' ', "") == exact {
-            if !v.iter().any(|h| matches!(h.verb, Verb::Clip(x) if x == *c)) {
-                v.push(Hit { title: c.name().into(), detail: "Clipboard".into(), verb: Verb::Clip(*c), score: 940 });
-            }
+        if norm(name).replace(' ', "") == exact && !v.iter().any(|h| matches!(h.verb, Verb::Clip(x) if x == *c)) {
+            v.push(Hit { title: c.name().into(), detail: "Clipboard".into(), verb: Verb::Clip(*c), score: 940 });
         }
     }
     v
@@ -392,13 +390,13 @@ fn base64_decode(s: &str) -> Option<String> {
     };
     let bytes = clean.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks_exact(4) {
-        let (a, b, c, d) = (val(chunk[0])?, val(chunk[1])?, val(chunk[2])?, val(chunk[3])?);
+    for &[b0, b1, b2, b3] in bytes.as_chunks::<4>().0 {
+        let (a, b, c, d) = (val(b0)?, val(b1)?, val(b2)?, val(b3)?);
         out.push((a << 2) | (b >> 4));
-        if chunk[2] != b'=' {
+        if b2 != b'=' {
             out.push((b << 4) | (c >> 2));
         }
-        if chunk[3] != b'=' {
+        if b3 != b'=' {
             out.push((c << 6) | d);
         }
     }

@@ -640,20 +640,20 @@ impl State {
         let media_playing = self.track.as_ref().is_some_and(|t| t.playing);
         let media_paused = self.track.is_some() && !media_playing;
         let profile = self.cfg.profile.map(|p| p.id());
-        let mut stack = smooth_core::activity::Stack::from_parts(
-            self.volume_until.is_some_and(|t| t > now),
+        let mut stack = smooth_core::activity::Stack::from_parts(smooth_core::activity::Parts {
+            volume: self.volume_until.is_some_and(|t| t > now),
             shot,
             toast,
-            self.code.as_ref().is_some_and(|c| c.until > now),
+            code: self.code.as_ref().is_some_and(|c| c.until > now),
             heat,
             timer,
             focus,
             media_playing,
             media_paused,
-            self.next_event().is_some(),
-            !self.busy_agents().is_empty(),
+            next: self.next_event().is_some(),
+            agents: !self.busy_agents().is_empty(),
             profile,
-        );
+        });
         stack.set_face(self.pill_face);
         stack
     }

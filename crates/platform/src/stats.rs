@@ -97,7 +97,7 @@ impl Sampler {
         } else {
             self.drives.clear();
         }
-        let (cpu_temp, gpu_temp, gpu_util, gpu_name, disk_temp) = thermals(&list);
+        let t = thermals(&list);
         Stats {
             cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 },
             mem_used: m.ullTotalPhys - m.ullAvailPhys,
@@ -105,11 +105,11 @@ impl Sampler {
             disks: list,
             down,
             up,
-            cpu_temp,
-            gpu_temp,
-            gpu_util,
-            gpu_name,
-            disk_temp,
+            cpu_temp: t.cpu_temp,
+            gpu_temp: t.gpu_temp,
+            gpu_util: t.gpu_util,
+            gpu_name: t.gpu_name,
+            disk_temp: t.disk_temp,
         }
     }
 
@@ -234,49 +234,30 @@ fn drive_times(n: u32) -> Option<(i64, i64)> {
     ask::<DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{n}"), IOCTL_DISK_PERFORMANCE).map(|p| (p.IdleTime, p.QueryTime))
 }
 
+struct Thermals {
+    cpu_temp: Option<f32>,
+    gpu_temp: Option<f32>,
+    gpu_util: Option<f32>,
+    gpu_name: String,
+    disk_temp: Option<(char, f32)>,
+}
+
 /// Temperatures and GPU load. Every source is optional: a machine or driver that
 /// does not offer one leaves that field empty, and the bar simply omits it.
-fn thermals(disks: &[Disk]) -> (Option<f32>, Option<f32>, Option<f32>, String, Option<(char, f32)>) {
+fn thermals(disks: &[Disk]) -> Thermals {
     let cpu_temp = cpu_temperature();
     let (gpu_util, gpu_temp, gpu_name) = gpu_stats();
     let disk_temp = disks.iter().filter_map(|d| drive_temperature(d.letter).map(|c| (d.letter, c))).max_by(|a, b| a.1.total_cmp(&b.1));
-    (cpu_temp, gpu_temp, gpu_util, gpu_name, disk_temp)
+    Thermals { cpu_temp, gpu_temp, gpu_util, gpu_name, disk_temp }
 }
 
-/// CPU package temperature: PDH thermal zones first, then `NtPowerInformation` when present.
+/// CPU package temperature from PDH thermal zones (°C), when Windows exposes them.
 fn cpu_temperature() -> Option<f32> {
-    if let Some(c) = pdh_max(r"\Thermal Zone Information(*)\Temperature").map(|k| k / 10.0 - 273.15).filter(|c| *c > 0.0 && *c < 150.0) {
-        return Some(c);
-    }
-    #[repr(C)]
-    struct ThermalInfo {
-        thermal_constraint: u32,
-        thermal_constraint_priority: u32,
-        active_trip_point: u32,
-        passive_trip_point: u32,
-        critical_trip_point: u32,
-        critical_trip_point2: u32,
-        current: u32,
-    }
-    type NtPower = unsafe extern "system" fn(u32, *const core::ffi::c_void, u32, *mut core::ffi::c_void, u32) -> i32;
-    // Information level 24 = ThermalInformation (undocumented but stable on Windows 10/11).
-    const THERMAL: u32 = 24;
-    unsafe {
-        let ntdll = windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("ntdll.dll")).ok()?;
-        let proc = windows::Win32::System::LibraryLoader::GetProcAddress(ntdll, windows::core::s!("NtPowerInformation"))?;
-        let nt: NtPower = std::mem::transmute(proc);
-        let mut info = ThermalInfo { thermal_constraint: 0, thermal_constraint_priority: 0, active_trip_point: 0, passive_trip_point: 0, critical_trip_point: 0, critical_trip_point2: 0, current: 0 };
-        if nt(THERMAL, std::ptr::null(), 0, &mut info as *mut _ as _, size_of::<ThermalInfo>() as u32) < 0 {
-            return None;
-        }
-        // Tenths of a kelvin on some builds, whole °C on others; both stay in a sensible band after normalisation.
-        let raw = info.current;
-        let c = if raw > 200 { raw as f32 / 10.0 - 273.15 } else { raw as f32 };
-        (c > 0.0 && c < 150.0).then_some(c)
-    }
+    // Counter values are tenths of a kelvin.
+    pdh_max(r"\Thermal Zone Information(*)\Temperature").map(|k| k / 10.0 - 273.15).filter(|c| *c > 0.0 && *c < 150.0)
 }
 
-/// Best-effort GPU load and temperature through PDH, loaded only when asked.
+/// Best-effort GPU load and temperature through PDH.
 fn gpu_stats() -> (Option<f32>, Option<f32>, String) {
     let name = gpu_name();
     let util = pdh_max(r"\GPU Engine(*)\Utilization Percentage").map(|v| (v / 100.0).clamp(0.0, 1.0));
@@ -306,109 +287,78 @@ fn gpu_name() -> String {
 }
 
 fn pdh_max(path: &str) -> Option<f32> {
-    // PDH is optional: missing counters or a locked-down machine yield nothing.
-    type Open = unsafe extern "system" fn(*mut isize, windows::core::PCWSTR) -> i32;
-    type Add = unsafe extern "system" fn(isize, windows::core::PCWSTR, usize, *mut isize) -> i32;
-    type Collect = unsafe extern "system" fn(isize) -> i32;
-    type Get = unsafe extern "system" fn(isize, u32, *mut u32, *mut u32, *mut u8, *mut u32) -> i32;
-    type Close = unsafe extern "system" fn(isize) -> i32;
+    use windows::Win32::System::Performance::*;
+    // Missing counters, locked-down machines, or headless CI yield nothing — never crash.
     unsafe {
-        let Ok(lib) = windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!("pdh.dll")) else { return None };
-        let open: Open = std::mem::transmute(windows::Win32::System::LibraryLoader::GetProcAddress(lib, windows::core::s!("PdhOpenQueryW"))?);
-        let add: Add = std::mem::transmute(windows::Win32::System::LibraryLoader::GetProcAddress(lib, windows::core::s!("PdhAddEnglishCounterW"))?);
-        let collect: Collect = std::mem::transmute(windows::Win32::System::LibraryLoader::GetProcAddress(lib, windows::core::s!("PdhCollectQueryData"))?);
-        let get: Get = std::mem::transmute(windows::Win32::System::LibraryLoader::GetProcAddress(lib, windows::core::s!("PdhGetFormattedCounterArrayW"))?);
-        let close: Close = std::mem::transmute(windows::Win32::System::LibraryLoader::GetProcAddress(lib, windows::core::s!("PdhCloseQuery"))?);
-        let mut query = 0isize;
-        // Keep `pdh.dll` loaded for the life of the process; freeing on every sample is not worth it.
-        let _ = lib;
-        if open(&mut query, windows::core::PCWSTR::null()) != 0 {
+        let mut query = PDH_HQUERY::default();
+        if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
             return None;
         }
-        let mut counter = 0isize;
         let path_w: Vec<u16> = path.encode_utf16().chain([0]).collect();
-        if add(query, windows::core::PCWSTR(path_w.as_ptr()), 0, &mut counter) != 0 {
-            close(query);
+        let mut counter = PDH_HCOUNTER::default();
+        if PdhAddEnglishCounterW(query, PCWSTR(path_w.as_ptr()), 0, &mut counter) != 0 {
+            let _ = PdhCloseQuery(query);
             return None;
         }
         // Instantaneous counters need no wait; rate counters may read 0 until the next sample.
-        let _ = collect(query);
-        #[repr(C)]
-        struct Item {
-            name: *const u16,
-            padding: u32,
-            fmt: u32,
-            value: f64,
-        }
+        let _ = PdhCollectQueryData(query);
         let mut bytes = 0u32;
         let mut items = 0u32;
-        let _ = get(counter, 0x400, &mut bytes, &mut items, std::ptr::null_mut(), &mut 0);
-        if bytes == 0 || bytes > 1 << 20 {
-            close(query);
+        let size = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut bytes, &mut items, None);
+        // ERROR_SUCCESS (0) with an empty buffer is odd; PDH_MORE_DATA is the usual size probe.
+        if (size != 0 && size != PDH_MORE_DATA) || bytes == 0 || bytes > 1 << 20 {
+            let _ = PdhCloseQuery(query);
             return None;
         }
         let mut buf = vec![0u8; bytes as usize];
-        if get(counter, 0x400, &mut bytes, &mut items, buf.as_mut_ptr(), &mut 0) != 0 || items == 0 {
-            close(query);
+        if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut bytes, &mut items, Some(buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W)) != 0 || items == 0 {
+            let _ = PdhCloseQuery(query);
             return None;
         }
-        let slice = std::slice::from_raw_parts(buf.as_ptr() as *const Item, items as usize);
-        let max = slice.iter().map(|i| i.value as f32).filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
-        close(query);
+        let item_size = size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        if items as usize > bytes as usize / item_size.max(1) {
+            let _ = PdhCloseQuery(query);
+            return None;
+        }
+        let slice = std::slice::from_raw_parts(buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W, items as usize);
+        let max = slice.iter().filter(|i| i.FmtValue.CStatus == 0).map(|i| i.FmtValue.Anonymous.doubleValue as f32).filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
+        let _ = PdhCloseQuery(query);
         (max.is_finite() && max > f32::NEG_INFINITY).then_some(max)
     }
 }
 
 /// NVMe / disk temperature via `IOCTL_STORAGE_QUERY_PROPERTY`, when the driver fills it in.
 fn drive_temperature(letter: char) -> Option<f32> {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    struct Query {
-        property_id: u32,
-        query_type: u32,
-        _extra: [u8; 1],
-    }
-    #[repr(C)]
-    struct Info {
-        index: u16,
-        temperature: i16,
-        over_threshold: u8,
-        under_threshold: u8,
-        _reserved: u16,
-        over_threshold_value: i16,
-        under_threshold_value: i16,
-    }
-    #[repr(C)]
-    struct Descriptor {
-        version: u32,
-        size: u32,
-        critical: i16,
-        warning: i16,
-        info_count: u16,
-        _reserved0: u8,
-        _reserved1: [u8; 3],
-        _reserved2: u32,
-        // Followed by `Info` entries; we read the first through a byte buffer.
-    }
-    const PROPERTY: u32 = 16; // StorageDeviceTemperatureProperty
-    const IOCTL: u32 = 0x002D_0340; // IOCTL_STORAGE_QUERY_PROPERTY
     unsafe {
         let h = CreateFileW(&HSTRING::from(format!(r"\\.\{letter}:")), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None).ok()?;
-        let mut q = Query { property_id: PROPERTY, query_type: 0, _extra: [0] };
+        let mut q = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceTemperatureProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
         let mut buf = [0u8; 512];
         let mut n = 0u32;
-        let done = DeviceIoControl(h, IOCTL, Some(&mut q as *mut _ as _), size_of::<Query>() as u32, Some(buf.as_mut_ptr() as _), buf.len() as u32, Some(&mut n), None);
+        let done = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            Some(&mut q as *mut _ as _),
+            size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+            Some(buf.as_mut_ptr() as _),
+            buf.len() as u32,
+            Some(&mut n),
+            None,
+        );
         let _ = CloseHandle(h);
         done.ok()?;
-        if (n as usize) < size_of::<Descriptor>() + size_of::<Info>() {
+        if (n as usize) < size_of::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>() {
             return None;
         }
-        let desc = &*(buf.as_ptr() as *const Descriptor);
-        if desc.info_count == 0 {
+        let desc = &*(buf.as_ptr() as *const STORAGE_TEMPERATURE_DATA_DESCRIPTOR);
+        if desc.InfoCount == 0 {
             return None;
         }
-        let info = &*(buf.as_ptr().add(size_of::<Descriptor>()) as *const Info);
-        let c = info.temperature as f32;
+        let info = &desc.TemperatureInfo[0];
+        // STORAGE_TEMPERATURE_VALUE_NOT_REPORTED is 0x8000, i.e. i16::MIN.
+        if info.Temperature as u16 == STORAGE_TEMPERATURE_VALUE_NOT_REPORTED as u16 || info.Temperature == i16::MIN {
+            return None;
+        }
+        let c = info.Temperature as f32;
         (c > 0.0 && c < 120.0).then_some(c)
     }
 }
