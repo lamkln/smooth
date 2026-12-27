@@ -113,7 +113,7 @@ fn command_hits(st: &State, h: smooth_core::commands::Hit) -> Vec<Hit> {
                 .into_iter()
                 .map(|l| {
                     let name = smooth_platform::ports::process_name(l.pid);
-                    let mut row = hit(&format!("{name} · {} · {}", l.proto, l.local), &tr("End process"), IconRef::Glyph(g::STOP), tr("Port"), Act::EndProcess(l.pid), h.score);
+                    let mut row = hit(&format!("{name} · {} · {}", l.proto, l.local), tr("End process"), IconRef::Glyph(g::STOP), tr("Port"), Act::EndProcess(l.pid), h.score);
                     row.more = vec![(g::STOP, tr("End process"), Act::EndProcess(l.pid))];
                     row
                 })

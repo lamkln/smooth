@@ -43,16 +43,27 @@ fn tcp(port: u16, v6: bool) -> Vec<Listener> {
         if GetExtendedTcpTable(Some(buf.as_mut_ptr() as _), &mut size, false, family, TCP_TABLE_OWNER_PID_LISTENER, 0) != 0 {
             return vec![];
         }
+        let size = size as usize;
         if v6 {
+            if size < size_of::<MIB_TCP6TABLE_OWNER_PID>() {
+                return vec![];
+            }
             let table = &*(buf.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
-            let rows = std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+            let max = size.saturating_sub(size_of::<u32>()) / size_of::<MIB_TCP6ROW_OWNER_PID>();
+            let n = (table.dwNumEntries as usize).min(max);
+            let rows = std::slice::from_raw_parts(table.table.as_ptr(), n);
             rows.iter()
                 .filter(|r| u16::from_be(r.dwLocalPort as u16) == port)
                 .map(|r| Listener { port, pid: r.dwOwningPid, proto: "TCP", local: format!("[{}]:{port}", v6_addr(r.ucLocalAddr)) })
                 .collect()
         } else {
+            if size < size_of::<MIB_TCPTABLE_OWNER_PID>() {
+                return vec![];
+            }
             let table = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
-            let rows = std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+            let max = size.saturating_sub(size_of::<u32>()) / size_of::<MIB_TCPROW_OWNER_PID>();
+            let n = (table.dwNumEntries as usize).min(max);
+            let rows = std::slice::from_raw_parts(table.table.as_ptr(), n);
             rows.iter()
                 .filter(|r| u16::from_be(r.dwLocalPort as u16) == port)
                 .map(|r| Listener { port, pid: r.dwOwningPid, proto: "TCP", local: format!("{}:{port}", v4_addr(r.dwLocalAddr)) })
@@ -73,16 +84,27 @@ fn udp(port: u16, v6: bool) -> Vec<Listener> {
         if GetExtendedUdpTable(Some(buf.as_mut_ptr() as _), &mut size, false, family, UDP_TABLE_OWNER_PID, 0) != 0 {
             return vec![];
         }
+        let size = size as usize;
         if v6 {
+            if size < size_of::<MIB_UDP6TABLE_OWNER_PID>() {
+                return vec![];
+            }
             let table = &*(buf.as_ptr() as *const MIB_UDP6TABLE_OWNER_PID);
-            let rows = std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+            let max = size.saturating_sub(size_of::<u32>()) / size_of::<MIB_UDP6ROW_OWNER_PID>();
+            let n = (table.dwNumEntries as usize).min(max);
+            let rows = std::slice::from_raw_parts(table.table.as_ptr(), n);
             rows.iter()
                 .filter(|r| u16::from_be(r.dwLocalPort as u16) == port)
                 .map(|r| Listener { port, pid: r.dwOwningPid, proto: "UDP", local: format!("[{}]:{port}", v6_addr(r.ucLocalAddr)) })
                 .collect()
         } else {
+            if size < size_of::<MIB_UDPTABLE_OWNER_PID>() {
+                return vec![];
+            }
             let table = &*(buf.as_ptr() as *const MIB_UDPTABLE_OWNER_PID);
-            let rows = std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+            let max = size.saturating_sub(size_of::<u32>()) / size_of::<MIB_UDPROW_OWNER_PID>();
+            let n = (table.dwNumEntries as usize).min(max);
+            let rows = std::slice::from_raw_parts(table.table.as_ptr(), n);
             rows.iter()
                 .filter(|r| u16::from_be(r.dwLocalPort as u16) == port)
                 .map(|r| Listener { port, pid: r.dwOwningPid, proto: "UDP", local: format!("{}:{port}", v4_addr(r.dwLocalAddr)) })

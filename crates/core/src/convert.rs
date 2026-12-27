@@ -41,7 +41,7 @@ fn temp(q: &str) -> Option<Conversion> {
     let low = fold_spaces(q);
     // `35c to f`, `35°c→f`, `100 f to c`
     let (num, rest) = split_num(&low)?;
-    let rest = rest.replace('°', "").replace("to", " ").replace('→', " ").replace('=', " ");
+    let rest = rest.replace('°', "").replace("to", " ").replace(['→', '='], " ");
     let parts: Vec<&str> = rest.split_whitespace().collect();
     let (from, to) = match parts.as_slice() {
         [a, b] => (*a, *b),
@@ -80,7 +80,7 @@ fn norm_temp(s: &str) -> Option<char> {
 }
 
 fn unit_or_money(q: &str) -> Option<Conversion> {
-    let low = fold_spaces(q).replace(" into ", " to ").replace('→', " to ").replace('=', " to ");
+    let low = fold_spaces(q).replace(" into ", " to ").replace(['→', '='], " to ");
     let (num, rest) = split_num(&low)?;
     let rest = rest.trim();
     let (from, to) = rest.split_once(" to ").or_else(|| rest.split_once(" in "))?;

@@ -68,7 +68,7 @@ fn columns(work: Rect, n: usize) -> Vec<Rect> {
 
 fn grid(work: Rect, n: usize) -> Vec<Rect> {
     let cols = ((n as f32).sqrt().ceil() as usize).max(1);
-    let rows = ((n + cols - 1) / cols).max(1);
+    let rows = n.div_ceil(cols).max(1);
     let inner = inset(work, GAP / 2.0);
     let cell_w = ((inner.w - GAP * (cols - 1) as f32) / cols as f32).max(1.0);
     let cell_h = ((inner.h - GAP * (rows - 1) as f32) / rows as f32).max(1.0);

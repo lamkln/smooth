@@ -52,60 +52,64 @@ pub struct Stack {
     face: usize,
 }
 
+/// Inputs that decide which activities belong on the closed pill.
+#[derive(Clone, Debug, Default)]
+pub struct Parts<'a> {
+    pub volume: bool,
+    pub shot: bool,
+    pub toast: bool,
+    pub code: bool,
+    pub heat: Option<Level>,
+    pub timer: bool,
+    pub focus: bool,
+    pub media_playing: bool,
+    pub media_paused: bool,
+    pub next: bool,
+    pub agents: bool,
+    pub profile: Option<&'a str>,
+}
+
 impl Stack {
-    pub fn from_parts(
-        volume: bool,
-        shot: bool,
-        toast: bool,
-        code: bool,
-        heat: Option<Level>,
-        timer: bool,
-        focus: bool,
-        media_playing: bool,
-        media_paused: bool,
-        next: bool,
-        agents: bool,
-        profile: Option<&str>,
-    ) -> Self {
+    pub fn from_parts(p: Parts<'_>) -> Self {
         let mut items = Vec::new();
         let push = |items: &mut Vec<Live>, kind: Kind, key: &str| {
             items.push(Live { kind, key: key.into() });
         };
-        if volume {
+        if p.volume {
             push(&mut items, Kind::Volume, "");
         }
-        if shot {
+        if p.shot {
             push(&mut items, Kind::Shot, "");
         }
-        if toast {
+        if p.toast {
             push(&mut items, Kind::Toast, "");
         }
-        if code {
+        if p.code {
             push(&mut items, Kind::Code, "");
         }
-        if heat == Some(Level::Hot) || heat == Some(Level::Warm) {
+        if p.heat == Some(Level::Hot) || p.heat == Some(Level::Warm) {
             push(&mut items, Kind::Heat, "");
         }
-        if timer {
+        if p.timer {
             push(&mut items, Kind::Timer, "");
         }
-        if focus {
+        if p.focus {
             push(&mut items, Kind::Focus, "");
         }
-        if media_playing {
+        if p.media_playing {
             push(&mut items, Kind::Media, "play");
         }
-        if next {
+        if p.next {
             push(&mut items, Kind::Next, "");
         }
-        if agents {
+        if p.agents {
             push(&mut items, Kind::Agents, "");
         }
-        if media_paused && !media_playing {
+        if p.media_paused && !p.media_playing {
             push(&mut items, Kind::Media, "pause");
         }
-        if let Some(p) = profile.filter(|p| !p.is_empty()) {
-            push(&mut items, Kind::Profile, p);
+        if let Some(name) = p.profile.filter(|name| !name.is_empty()) {
+            push(&mut items, Kind::Profile, name);
         }
         items.sort_by(|a, b| b.kind.rank().cmp(&a.kind.rank()).then(a.key.cmp(&b.key)));
         items.dedup_by(|a, b| a.kind == b.kind && a.key == b.key);
@@ -181,7 +185,7 @@ mod tests {
 
     #[test]
     fn stacks_several_and_cycles() {
-        let mut s = Stack::from_parts(false, false, true, false, Some(Level::Hot), true, false, true, false, false, false, Some("work"));
+        let mut s = Stack::from_parts(Parts { toast: true, heat: Some(Level::Hot), timer: true, media_playing: true, profile: Some("work"), ..Parts::default() });
         assert!(s.len() >= 4);
         let first = s.face().unwrap().kind;
         assert_eq!(first, Kind::Toast);
@@ -197,24 +201,24 @@ mod tests {
 
     #[test]
     fn keeps_face_across_rebuild() {
-        let mut s = Stack::from_parts(false, false, true, false, None, true, false, true, false, false, false, None);
+        let mut s = Stack::from_parts(Parts { toast: true, timer: true, media_playing: true, ..Parts::default() });
         s.cycle(); // leave toast
         let keep = s.face().unwrap().clone();
-        let mut next = Stack::from_parts(false, false, true, false, None, true, false, true, false, false, false, None);
+        let mut next = Stack::from_parts(Parts { toast: true, timer: true, media_playing: true, ..Parts::default() });
         next.keep_face(keep.kind, &keep.key);
         assert_eq!(next.face().unwrap().kind, keep.kind);
     }
 
     #[test]
     fn empty_when_idle() {
-        let s = Stack::from_parts(false, false, false, false, None, false, false, false, false, false, false, None);
+        let s = Stack::from_parts(Parts::default());
         assert!(s.is_empty());
         assert!(s.face().is_none());
     }
 
     #[test]
     fn warm_heat_is_live() {
-        let s = Stack::from_parts(false, false, false, false, Some(Level::Warm), false, false, false, false, false, false, None);
+        let s = Stack::from_parts(Parts { heat: Some(Level::Warm), ..Parts::default() });
         assert_eq!(s.face().map(|l| l.kind), Some(Kind::Heat));
     }
 }

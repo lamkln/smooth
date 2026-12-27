@@ -38,36 +38,18 @@ pub fn battery() -> Option<Battery> {
 
 /// Best-effort rate from `CallNtPowerInformation(SystemBatteryState)`.
 fn battery_watts() -> Option<f32> {
-    #[repr(C)]
-    struct SystemBatteryState {
-        accommodating: u8,
-        cooling: u8,
-        hot: u8,
-        _pad: u8,
-        max_capacity: u32,
-        remaining: u32,
-        rate: i32,
-        estimated_time: u32,
-        default_alert1: u32,
-        default_alert2: u32,
-    }
-    type NtPower = unsafe extern "system" fn(i32, *const core::ffi::c_void, u32, *mut core::ffi::c_void, u32) -> i32;
-    static ADDR: OnceLock<Option<NtPower>> = OnceLock::new();
-    let f = (*ADDR.get_or_init(|| unsafe {
-        let h = LoadLibraryExW(w!("powrprof.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
-        GetProcAddress(h, s!("CallNtPowerInformation")).map(|p| std::mem::transmute(p))
-    }))?;
-    // SystemBatteryState = 5
     unsafe {
-        let mut st = SystemBatteryState { accommodating: 0, cooling: 0, hot: 0, _pad: 0, max_capacity: 0, remaining: 0, rate: 0, estimated_time: 0, default_alert1: 0, default_alert2: 0 };
-        if f(5, std::ptr::null(), 0, &mut st as *mut _ as _, size_of::<SystemBatteryState>() as u32) != 0 {
+        let mut st = SYSTEM_BATTERY_STATE::default();
+        if CallNtPowerInformation(SystemBatteryState, None, 0, Some(&mut st as *mut _ as _), size_of::<SYSTEM_BATTERY_STATE>() as u32).is_err() {
             return None;
         }
-        // Rate is in mW; negative while discharging. Zero / sentinel means unknown.
-        if st.rate == 0 || st.rate == i32::MIN {
+        // Rate is milliwatts; Windows stores it as a DWORD whose bits are a signed value
+        // (negative while discharging). Zero / i32::MIN means unknown.
+        let rate = st.Rate as i32;
+        if rate == 0 || rate == i32::MIN {
             return None;
         }
-        Some((st.rate.unsigned_abs() as f32) / 1000.0)
+        Some((rate.unsigned_abs() as f32) / 1000.0)
     }
 }
 
