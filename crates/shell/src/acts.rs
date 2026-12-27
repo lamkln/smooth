@@ -144,6 +144,84 @@ impl App {
                     self.say(tr("That did not work"), tr("Windows did not allow it"));
                 }
             }
+            Act::AutoTile(layout) => {
+                self.close(false);
+                let hwnds: Vec<_> = self.st.wins.iter().map(|w| w.hwnd).collect();
+                let n = wins::auto_tile(&hwnds, layout);
+                if n == 0 {
+                    self.say(tr("That did not work"), tr("No windows to tile"));
+                }
+            }
+            Act::TopMost(h, on) => {
+                if !wins::set_topmost(h, on) {
+                    self.say(tr("That did not work"), tr("Windows did not allow it"));
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::CycleOpacity(h) => {
+                let next = smooth_core::layout_wm::next_opacity(wins::opacity(h));
+                if !wins::set_opacity(h, next) {
+                    self.say(tr("That did not work"), tr("Windows did not allow it"));
+                } else {
+                    self.say(tr("Opacity"), &smooth_core::layout_wm::opacity_label(next));
+                }
+            }
+            Act::Profile(p) => {
+                let hint = p.apply(&mut self.st.cfg);
+                let _ = self.st.cfg.save(&crate::app::file("config.toml"));
+                let mode = match hint {
+                    smooth_core::profiles::PowerHint::Efficiency => power::Mode::Efficiency,
+                    smooth_core::profiles::PowerHint::Balanced => power::Mode::Balanced,
+                    smooth_core::profiles::PowerHint::Performance => power::Mode::Performance,
+                };
+                let _ = self.to.power.send(power::Pick::Mode(mode));
+                self.restyle();
+                self.dirty |= topic::ALL;
+                self.close(false);
+                self.say(tr("Profile"), tr(p.name()));
+            }
+            Act::Sys(sys) => self.sys_verb(sys),
+            Act::ClipX(c) => {
+                let host = self.link_host();
+                if let Some(text) = clipboard::read(host).and_then(|c| match c {
+                    clipboard::Clip::Text(t) => Some(t),
+                    _ => None,
+                }) {
+                    if let Some(out) = smooth_core::commands::transform(c, &text) {
+                        if self.copy(&out) {
+                            self.close(true);
+                            self.say(tr("Clipboard"), &out.chars().take(80).collect::<String>());
+                        }
+                    } else {
+                        self.say(tr("That did not work"), tr("Clipboard"));
+                    }
+                }
+            }
+            Act::CyclePill => {
+                self.st.cycle_pill();
+                self.dirty |= topic::PILL;
+            }
+            Act::ThemeExport => {
+                let snip = smooth_core::theme_io::ThemeSnippet::from_look(&self.st.cfg.look);
+                let text = snip.export_toml();
+                if self.copy(&text) {
+                    self.say(tr("Theme exported"), tr("Copied as TOML"));
+                }
+            }
+            Act::ThemeImport => {
+                let host = self.link_host();
+                if let Some(text) = clipboard::read(host).and_then(|c| match c {
+                    clipboard::Clip::Text(t) => Some(t),
+                    _ => None,
+                }) {
+                    if let Some(snip) = smooth_core::theme_io::ThemeSnippet::import(&text) {
+                        self.set(|c| snip.apply(&mut c.look));
+                        self.say(tr("Theme imported"), tr("Appearance Studio"));
+                    } else {
+                        self.say(tr("That did not work"), tr("Not a Smooth theme"));
+                    }
+                }
+            }
             Act::Run(cmd) => {
                 self.expect();
                 self.close(false);
@@ -661,5 +739,60 @@ impl App {
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
+    }
+
+    fn sys_verb(&mut self, sys: smooth_core::commands::Sys) {
+        use smooth_core::commands::Sys;
+        use smooth_core::config::Theme;
+        use smooth_core::profiles::Profile;
+        match sys {
+            Sys::Sleep => util::session::sleep(),
+            Sys::Lock => util::session::lock(),
+            Sys::Restart => util::session::restart(),
+            Sys::Shutdown => util::session::shut_down(),
+            Sys::EmptyBin => {
+                util::thread("empty-bin", || {
+                    let _ = util::run("powershell.exe", "-NoProfile -Command \"Clear-RecycleBin -Force -ErrorAction SilentlyContinue\"", false);
+                });
+                self.say(tr("Empty Recycle Bin"), tr("Done"));
+            }
+            Sys::FlushDns => {
+                util::thread("flush-dns", || {
+                    let _ = util::run("ipconfig.exe", "/flushdns", false);
+                });
+                self.say(tr("Flush DNS"), tr("Done"));
+            }
+            Sys::DarkMode => self.set(|c| c.look.theme = Theme::Dark),
+            Sys::LightMode => self.set(|c| c.look.theme = Theme::Light),
+            Sys::GameMode => self.set(|c| c.games.force = true),
+            Sys::WorkMode => {
+                self.sys_profile(Profile::Work);
+                return;
+            }
+            Sys::FocusMode => {
+                self.sys_profile(Profile::Focus);
+                return;
+            }
+            Sys::ChillMode => {
+                self.sys_profile(Profile::Chill);
+                return;
+            }
+        }
+        self.close(false);
+    }
+
+    fn sys_profile(&mut self, p: smooth_core::profiles::Profile) {
+        let hint = p.apply(&mut self.st.cfg);
+        let _ = self.st.cfg.save(&crate::app::file("config.toml"));
+        let mode = match hint {
+            smooth_core::profiles::PowerHint::Efficiency => power::Mode::Efficiency,
+            smooth_core::profiles::PowerHint::Balanced => power::Mode::Balanced,
+            smooth_core::profiles::PowerHint::Performance => power::Mode::Performance,
+        };
+        let _ = self.to.power.send(power::Pick::Mode(mode));
+        self.restyle();
+        self.dirty |= topic::ALL;
+        self.close(false);
+        self.say(tr("Profile"), tr(p.name()));
     }
 }

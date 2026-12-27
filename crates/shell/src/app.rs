@@ -1195,7 +1195,7 @@ impl App {
                 MotionSpeed::Normal => Speed::Normal,
                 MotionSpeed::Snappy => Speed::Snappy,
             },
-            reduced: !sys.animations,
+            reduced: !sys.animations || cfg.look.motion == smooth_core::config::MotionPreset::Instant,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint_strength());
     }
@@ -2295,7 +2295,7 @@ mod tests {
         assert_eq!(active_levels(false, true, live), None);
     }
     fn bat(percent: u8, charging: bool, plugged: bool, saver: bool, minutes: Option<u32>) -> power::Battery {
-        power::Battery { percent, charging, plugged, saver, minutes }
+        power::Battery { percent, charging, plugged, saver, minutes, watts: None }
     }
 
     #[test]

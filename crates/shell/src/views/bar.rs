@@ -129,8 +129,17 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Heat => (tr("Overheating").into(), Act::Toggle(What::Widget(Island::Cpu))),
+            Pill::Focus => (tr("Focus").into(), Act::Toggle(What::Home)),
+            Pill::Profile => (st.cfg.profile.map(|p| tr(p.name())).unwrap_or(tr("Profile")).into(), Act::Open(What::Quick(Quick::Main))),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
-            _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
+            _ => {
+                let stack = st.live_stack();
+                if stack.len() > 1 {
+                    (tr("Next activity").into(), Act::CyclePill)
+                } else {
+                    (tr("Home").to_string(), Act::Toggle(What::Home))
+                }
+            }
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
@@ -308,7 +317,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
                     f.gap(3.0);
-                    f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    let mut label = smooth_core::i18n::percent(b.percent);
+                    if let Some(w) = b.watts {
+                        label = format!("{label} · {w:.0}W");
+                    }
+                    f.sized(&label, "88% · 99W", 12.5, 400, c.dim);
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
@@ -374,12 +387,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), 13.0, 600, c.accent);
-                f.gap(4.0);
-                f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
-            }
+            let label = smooth_core::netfmt::pair(st.stats.down, st.stats.up);
+            f.sized(&label, "↓88.8MB ↑88.8MB", 12.5, 400, c.text);
         }
         Island::Ai => {
             let mut any = false;
@@ -627,7 +636,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
             f.gap(16.0);
         }
-        Pill::Timer => {
+        Pill::Focus | Pill::Timer => {
             let Some(t) = &st.timer else { return };
             let left = t.left().as_secs_f32();
             f.gap(10.0);
@@ -751,6 +760,19 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(w, |ui, r| ui.text(&title, r, 13.0, 600, c.text));
             f.gap(8.0);
             f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
+            f.gap(18.0);
+        }
+        Pill::Profile => {
+            let name = st.cfg.profile.map(|p| tr(p.name())).unwrap_or(tr("Profile"));
+            f.gap(16.0);
+            f.icon(g::PERSON, 15.0, c.accent);
+            f.gap(10.0);
+            f.text(name, 13.0, 600, c.text);
+            let n = st.live_stack().len();
+            if n > 1 {
+                f.gap(8.0);
+                f.text(&format!("·{n}"), 11.5, 400, c.dim);
+            }
             f.gap(18.0);
         }
     }

@@ -3,6 +3,31 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.8.0
+
+Smooth on steroids for `lamkln/smooth` (for 72773737x / 736377383737x). Still one native binary, still no telemetry.
+
+### New
+
+- **Multi-activity pill.** Music, timer, focus, heat, notifications and a profile badge can stay live together; the pill cycles
+  through them instead of dropping the quieter ones. The stash still holds dropped files with path / folder / remove actions.
+- **Command palette in Start.** `port 3000` finds who is listening and can end them; `sleep` / `lock` / `flush dns` / `empty bin` /
+  dark & light / game & profile modes; clipboard transforms (`upper`, `json`, `base64`, …); web bangs (`!g`, `!yt`, `!gh`, `!rs`,
+  `!npm`, `!mw`, `!w`); snippets with `:alias` from `[snippets]` in `config.toml`.
+- **Desktop profiles.** Work, Game, Focus and Chill switch look, Game Mode, quiet hours, islands, motion and a Windows power hint
+  from Quick settings or `profile work`.
+- **Pro window manager.** Always-on-top (`Win+Ctrl+T`), opacity steps (`Win+Ctrl+O`), and auto-tile layouts — master stack, equal
+  columns, 2×2 grid — from the window menu, Start, or `Win+Ctrl+G`.
+- **Live network & battery.** The network island shows compact up/down rates; battery can show watts and time left when Windows
+  knows them.
+- **Motion presets & theme share.** Snappy, Liquid, Calm and Instant in Appearance; Export / Import a TOML theme snippet from the
+  clipboard.
+
+### Better
+
+- All new strings are in every language, including Thai.
+- Unit tests cover activity stacking, commands, profiles, auto-tile math, network formatting and theme import/export.
+
 ## 0.7.0
 
 Fork of [fursonek/smooth](https://github.com/fursonek/smooth) for `lamkln/smooth` (for 72773737x). Upstream remains credited;

@@ -1116,7 +1116,19 @@ impl App {
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
     fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
         use smooth_core::snap::Tile;
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
         let front = wins::foreground();
+        let ctrl = unsafe { GetAsyncKeyState(VK_LCONTROL.0 as i32) < 0 || GetAsyncKeyState(VK_RCONTROL.0 as i32) < 0 };
+        if ctrl && k == VK_T {
+            let on = !wins::is_topmost(front);
+            return self.act(Act::TopMost(front, on), self.keyboard());
+        }
+        if ctrl && k == VK_O {
+            return self.act(Act::CycleOpacity(front), self.keyboard());
+        }
+        if ctrl && k == VK_G {
+            return self.act(Act::AutoTile(smooth_core::layout_wm::Layout::Grid), self.keyboard());
+        }
         let program = match k {
             VK_L => return util::session::lock(),
             VK_UP if !shift => return wins::resize(front, true),

@@ -252,6 +252,10 @@ fn rows(l: &mut List, p: Page) {
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
+            let motions = [(tr("Snappy"), MotionPreset::Snappy), (tr("Liquid"), MotionPreset::Liquid), (tr("Calm"), MotionPreset::Calm), (tr("Instant"), MotionPreset::Instant)];
+            let motion_items: Vec<_> =
+                motions.into_iter().map(|(label, preset)| (label.to_string(), cfg.look.motion == preset, Act::Set(Rc::new(move |c: &mut Config| c.look.apply_motion(preset))))).collect();
+            l.choose(tr("Motion preset"), tr("Curated spring feels"), &motion_items);
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
@@ -259,6 +263,9 @@ fn rows(l: &mut List, p: Page) {
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
+            l.section(tr("Share"));
+            l.button(tr("Export theme"), tr("Copy a TOML snippet to the clipboard"), tr("Export"), Act::ThemeExport);
+            l.button(tr("Import theme"), tr("Apply a snippet from the clipboard"), tr("Import"), Act::ThemeImport);
         }
         Page::Bar => {
             l.section(tr("Position"));

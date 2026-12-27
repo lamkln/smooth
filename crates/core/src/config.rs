@@ -53,6 +53,10 @@ choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
+choice!(
+    /// Curated motion feel. Maps onto `style` + `speed` (and Instant = reduced).
+    MotionPreset { Custom, Snappy, Liquid, Calm, Instant }
+);
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
@@ -146,6 +150,12 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    /// Active desktop profile, when one was chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<crate::profiles::Profile>,
+    /// Saved text snippets for Start (`:alias`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub snippets: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -189,9 +199,34 @@ pub struct Look {
     pub marquee: bool,
     pub album_colour: bool,
     pub preset: LookPreset,
+    pub motion: MotionPreset,
 }
 
 impl Look {
+    /// Apply a curated motion feel. Leaves `Custom` alone.
+    pub fn apply_motion(&mut self, motion: MotionPreset) {
+        self.motion = motion;
+        match motion {
+            MotionPreset::Custom => {}
+            MotionPreset::Snappy => {
+                self.style = MotionStyle::Springy;
+                self.speed = MotionSpeed::Snappy;
+            }
+            MotionPreset::Liquid => {
+                self.style = MotionStyle::Springy;
+                self.speed = MotionSpeed::Normal;
+            }
+            MotionPreset::Calm => {
+                self.style = MotionStyle::Calm;
+                self.speed = MotionSpeed::Relaxed;
+            }
+            MotionPreset::Instant => {
+                self.style = MotionStyle::Calm;
+                self.speed = MotionSpeed::Snappy;
+            }
+        }
+    }
+
     /// Apply a curated preset. Leaves `Custom` alone.
     pub fn apply_preset(&mut self, preset: LookPreset) {
         self.preset = preset;
@@ -411,6 +446,7 @@ impl Default for Look {
             marquee: true,
             album_colour: true,
             preset: LookPreset::Custom,
+            motion: MotionPreset::Custom,
         }
     }
 }
@@ -514,6 +550,8 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            profile: t.get("profile").and_then(|v| v.clone().try_into().ok()),
+            snippets: section(&t, "snippets"),
         };
         c.repair();
         c
