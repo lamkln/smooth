@@ -67,7 +67,7 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
     if n < 3 {
         return None;
     }
-    (0..low.len())
+    let contiguous = (0..low.len())
         .filter(|&i| low[i] == q[0] && start(i))
         .filter_map(|s| {
             let (mut at, mut gaps) = (s, 0i32);
@@ -78,7 +78,75 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
             }
             (gaps <= n as i32).then_some(200 - gaps * 15)
         })
-        .max()
+        .max();
+    if contiguous.is_some() {
+        return contiguous;
+    }
+    // Fuzzy: allow a few typos (Damerau-Levenshtein ≤ 1) for words of length ≥ 4.
+    if n >= 4 {
+        return fuzzy_near(q, low, start);
+    }
+    None
+}
+
+/// One edit away from a contiguous slice that starts at a word boundary.
+fn fuzzy_near(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option<i32> {
+    let n = q.len();
+    let mut best = None;
+    for i in 0..low.len() {
+        if !start(i) {
+            continue;
+        }
+        for len in n.saturating_sub(1)..=(n + 1).min(low.len() - i) {
+            if edits(q, &low[i..i + len]) <= 1 {
+                let s = if i == 0 { 420 } else { 280 } + n as i32 * 3 - (len as i32 - n as i32).abs();
+                best = best.max(Some(s));
+            }
+        }
+    }
+    best
+}
+
+fn edits(a: &[char], b: &[char]) -> u8 {
+    if a == b {
+        return 0;
+    }
+    let (na, nb) = (a.len(), b.len());
+    if na.abs_diff(nb) > 1 {
+        return 2;
+    }
+    if na == nb {
+        let mut diff = 0u8;
+        let mut i = 0;
+        while i < na {
+            if a[i] != b[i] {
+                if i + 1 < na && a[i] == b[i + 1] && a[i + 1] == b[i] {
+                    diff += 1;
+                    i += 2;
+                    continue;
+                }
+                diff += 1;
+                if diff > 1 {
+                    return 2;
+                }
+            }
+            i += 1;
+        }
+        return diff;
+    }
+    let (short, long) = if na < nb { (a, b) } else { (b, a) };
+    let mut skipped = false;
+    let mut i = 0;
+    for &c in long {
+        if i < short.len() && short[i] == c {
+            i += 1;
+        } else if skipped {
+            return 2;
+        } else {
+            skipped = true;
+        }
+    }
+    u8::from(skipped || i < short.len())
 }
 
 /// `yt lofi` and friends. Returns the label and the address.
@@ -138,6 +206,8 @@ mod tests {
         assert_eq!(best("qqq", &apps), None);
         assert_eq!(best("", &apps), None);
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
+        assert_eq!(best("discrod", &apps), Some("Discord"));
+        assert_eq!(best("notpad", &["Notepad", "Notes"]), Some("Notepad"));
     }
     #[test]
     fn accents_need_not_be_typed() {

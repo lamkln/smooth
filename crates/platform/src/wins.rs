@@ -340,6 +340,42 @@ pub fn resize(h: isize, up: bool) {
         }
     }
 }
+
+/// Snap or tile a window into a region of its monitor's work area.
+pub fn tile(h: isize, kind: smooth_core::snap::Tile) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() {
+            return false;
+        }
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(m, &mut i).as_bool() {
+            return false;
+        }
+        if kind == smooth_core::snap::Tile::Maximize {
+            resize(h, true);
+            return true;
+        }
+        let work = from(i.rcWork);
+        let seen = smooth_core::snap::place(work, kind);
+        // Invisible resize borders: keep the visible frame on the tile.
+        let mut frame = RECT::default();
+        let mut place = seen;
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut frame as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
+            let mut outer = RECT::default();
+            if GetWindowRect(w, &mut outer).is_ok() {
+                let (l, t, r, b) = (frame.left - outer.left, frame.top - outer.top, outer.right - frame.right, outer.bottom - frame.bottom);
+                place = rect(seen.x - l as f32, seen.y - t as f32, seen.w + (l + r) as f32, seen.h + (t + b) as f32);
+            }
+        }
+        if IsZoomed(w).as_bool() || IsIconic(w).as_bool() {
+            let _ = ShowWindowAsync(w, SW_RESTORE);
+        }
+        let landing = Landing { monitor: id_of(m), seen, place, maximized: false };
+        move_to(h, &landing)
+    }
+}
 pub fn close(h: isize) {
     unsafe {
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));

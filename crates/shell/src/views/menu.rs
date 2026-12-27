@@ -86,6 +86,25 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        Menu::Window(h) => {
+            use smooth_core::snap::Tile;
+            let h = *h;
+            vec![
+                i(g::WINDOW, tr("Bring to front"), Act::Window(h)),
+                None,
+                i(g::LEFT, tr("Snap left"), Act::Snap(h, Tile::Left)),
+                i(g::RIGHT, tr("Snap right"), Act::Snap(h, Tile::Right)),
+                i(g::WINDOW, tr("Center"), Act::Snap(h, Tile::Center)),
+                i(g::APPS, tr("Maximize"), Act::Snap(h, Tile::Maximize)),
+                None,
+                i(g::UP, tr("Top left"), Act::Snap(h, Tile::TopLeft)),
+                i(g::UP, tr("Top right"), Act::Snap(h, Tile::TopRight)),
+                i(g::DOWN, tr("Bottom left"), Act::Snap(h, Tile::BottomLeft)),
+                i(g::DOWN, tr("Bottom right"), Act::Snap(h, Tile::BottomRight)),
+                None,
+                bad(g::CLOSE, tr("Close window"), Act::CloseWindow(h)),
+            ]
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {

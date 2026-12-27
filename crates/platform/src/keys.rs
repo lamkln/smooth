@@ -306,9 +306,9 @@ impl Machine {
 /// The shortcuts of Windows that the shell can carry out by itself.
 fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
     if shift {
-        v == VK_S
+        matches!(v, VK_S | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN)
     } else {
-        matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN)
+        matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT)
     }
 }
 

@@ -3,7 +3,8 @@ use crate::state::*;
 use crate::ui::g;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::snap::Tile;
+use smooth_core::{calc, convert, quickadd, search};
 
 /// Pages of Windows settings people look for, with words they might type.
 const PAGES: &[(&str, &str, char)] = &[
@@ -87,6 +88,16 @@ pub fn pins_changed(st: &mut State) {
         h.more = more.unwrap_or(std::mem::take(&mut h.more));
     }
 }
+fn window_actions(hwnd: isize) -> Vec<(char, &'static str, Act)> {
+    vec![
+        (g::LEFT, tr("Snap left"), Act::Snap(hwnd, Tile::Left)),
+        (g::RIGHT, tr("Snap right"), Act::Snap(hwnd, Tile::Right)),
+        (g::WINDOW, tr("Center"), Act::Snap(hwnd, Tile::Center)),
+        (g::APPS, tr("Maximize"), Act::Snap(hwnd, Tile::Maximize)),
+        (g::CLOSE, tr("Close window"), Act::CloseWindow(hwnd)),
+    ]
+}
+
 pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
@@ -101,9 +112,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         return vec![];
     }
     let mut v = vec![];
+    if let Some(cmd) = convert::run_command(q) {
+        v.push(hit(cmd, tr("Run"), IconRef::Glyph(g::WINDOW), tr("Command"), Act::Run(cmd.into()), 980));
+    }
     if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
         let s = calc::show(x);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
+    }
+    if let Some(c) = convert::convert(q) {
+        v.push(hit(&c.title, &c.detail, IconRef::Glyph(g::CALC), tr("Convert"), Act::Copy(c.title.clone()), 995));
     }
     let words: Vec<&str> = q.split_whitespace().collect();
     if let Some(s) = quickadd::timer(q) {
@@ -151,7 +168,24 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if q.chars().count() >= 3 {
             if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
                 let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
-                v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70));
+                let mut h = hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70);
+                h.more = window_actions(w.hwnd);
+                v.push(h);
+            }
+        }
+    }
+    // Closing / switching by typing "close …" or a tile verb.
+    if let Some(rest) = q.strip_prefix("close ").or_else(|| q.strip_prefix("kill ")).map(str::trim).filter(|s| s.chars().count() >= 2) {
+        for w in &st.wins {
+            if let Some(s) = search::score(rest, &w.title) {
+                v.push(hit(&w.title, tr("Close window"), IconRef::Glyph(g::CLOSE), tr("Open window"), Act::CloseWindow(w.hwnd), s + 50));
+            }
+        }
+    }
+    for tile in Tile::ALL {
+        if let Some(s) = search::score(q, tr(tile.name())).max(search::score(q, tile.name())) {
+            if st.active != 0 {
+                v.push(hit(tr(tile.name()), tr("Front window"), IconRef::Glyph(g::WINDOW), tr("Command"), Act::Snap(st.active, *tile), s - 20));
             }
         }
     }

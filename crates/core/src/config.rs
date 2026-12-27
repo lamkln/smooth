@@ -57,6 +57,10 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+choice!(
+    /// Curated glass looks. `Custom` keeps whatever the user set by hand.
+    LookPreset { Custom, AdaptiveGlass, FrostedDark, CrispLight, ObsidianMinimal }
+);
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -171,6 +175,12 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
+    /// Extra glass body on top of tint, 0 (none) – 0.4.
+    pub opacity: f32,
+    /// Corner radius of panels relative to the default, 0.6–1.4.
+    pub radius: f32,
+    /// Bar and island scale on top of *Size*, 0.85–1.25.
+    pub scale: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -178,6 +188,63 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    pub preset: LookPreset,
+}
+
+impl Look {
+    /// Apply a curated preset. Leaves `Custom` alone.
+    pub fn apply_preset(&mut self, preset: LookPreset) {
+        self.preset = preset;
+        match preset {
+            LookPreset::Custom => {}
+            LookPreset::AdaptiveGlass => {
+                self.theme = Theme::Auto;
+                self.glass = Glass::Live;
+                self.tint = 0.58;
+                self.opacity = 0.08;
+                self.radius = 1.0;
+                self.scale = 1.0;
+                self.accent.clear();
+                self.style = MotionStyle::Springy;
+            }
+            LookPreset::FrostedDark => {
+                self.theme = Theme::Dark;
+                self.glass = Glass::Wallpaper;
+                self.tint = 0.72;
+                self.opacity = 0.16;
+                self.radius = 1.1;
+                self.scale = 1.0;
+                self.accent.clear();
+                self.style = MotionStyle::Calm;
+            }
+            LookPreset::CrispLight => {
+                self.theme = Theme::Light;
+                self.glass = Glass::Live;
+                self.tint = 0.48;
+                self.opacity = 0.04;
+                self.radius = 0.9;
+                self.scale = 1.0;
+                self.accent.clear();
+                self.style = MotionStyle::Springy;
+            }
+            LookPreset::ObsidianMinimal => {
+                self.theme = Theme::Dark;
+                self.glass = Glass::Solid;
+                self.tint = 0.88;
+                self.opacity = 0.22;
+                self.radius = 0.75;
+                self.scale = 0.94;
+                self.accent = "#8a8f98".into();
+                self.style = MotionStyle::Calm;
+                self.marquee = false;
+            }
+        }
+    }
+
+    /// Tint passed to the palette, with opacity folded in.
+    pub fn tint_strength(&self) -> f32 {
+        (self.tint + self.opacity * 0.5).clamp(0.3, 0.95)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -266,6 +333,12 @@ pub struct Alerts {
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// Warn in the pill when CPU, GPU or disk temperatures spike.
+    pub thermal: bool,
+    /// Soft warning threshold in °C.
+    pub thermal_warn: f32,
+    /// Strong warning threshold in °C.
+    pub thermal_hot: f32,
     pub muted: Vec<String>,
 }
 
@@ -273,6 +346,8 @@ pub struct Alerts {
 #[serde(default)]
 pub struct Games {
     pub step_aside: bool,
+    /// Manual Game Mode from quick settings: hide the bar and stop polling.
+    pub force: bool,
     pub exes: Vec<String>,
 }
 
@@ -326,12 +401,16 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
+            opacity: 0.1,
+            radius: 1.0,
+            scale: 1.0,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            preset: LookPreset::Custom,
         }
     }
 }
@@ -376,12 +455,12 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, thermal: true, thermal_warn: 80.0, thermal_hot: 90.0, muted: vec![] }
     }
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, force: false, exes: vec![] }
     }
 }
 impl Default for Feeds {
@@ -456,12 +535,19 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.opacity = if self.look.opacity.is_finite() { self.look.opacity.clamp(0.0, 0.4) } else { 0.1 };
+        self.look.radius = if self.look.radius.is_finite() { self.look.radius.clamp(0.6, 1.4) } else { 1.0 };
+        self.look.scale = if self.look.scale.is_finite() { self.look.scale.clamp(0.85, 1.25) } else { 1.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        let mut lim = crate::thermal::Limits { warn_c: self.alerts.thermal_warn, hot_c: self.alerts.thermal_hot };
+        crate::thermal::repair(&mut lim);
+        self.alerts.thermal_warn = lim.warn_c;
+        self.alerts.thermal_hot = lim.hot_c;
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -554,8 +640,18 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
+        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\nopacity = 2\nradius = 0.1\nscale = 3\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        assert_eq!((c.look.opacity, c.look.radius, c.look.scale), (0.4, 0.6, 1.25));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn appearance_presets_set_a_coherent_look() {
+        let mut c = Config::default();
+        c.look.apply_preset(LookPreset::ObsidianMinimal);
+        assert_eq!((c.look.theme, c.look.glass, c.look.preset), (Theme::Dark, Glass::Solid, LookPreset::ObsidianMinimal));
+        assert!(c.look.tint_strength() > c.look.tint);
+        c.look.apply_preset(LookPreset::CrispLight);
+        assert_eq!(c.look.theme, Theme::Light);
     }
 }

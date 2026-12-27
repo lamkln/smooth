@@ -549,7 +549,22 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set(|c| {
+                c.look.tint = 0.3 + 0.65 * v;
+                c.look.preset = smooth_core::config::LookPreset::Custom;
+            }),
+            Slide::Opacity => self.set(|c| {
+                c.look.opacity = 0.4 * v;
+                c.look.preset = smooth_core::config::LookPreset::Custom;
+            }),
+            Slide::Radius => self.set(|c| {
+                c.look.radius = 0.6 + 0.8 * v;
+                c.look.preset = smooth_core::config::LookPreset::Custom;
+            }),
+            Slide::Scale => self.set(|c| {
+                c.look.scale = 0.85 + 0.4 * v;
+                c.look.preset = smooth_core::config::LookPreset::Custom;
+            }),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
@@ -1100,9 +1115,18 @@ impl App {
     }
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
     fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
+        use smooth_core::snap::Tile;
+        let front = wins::foreground();
         let program = match k {
             VK_L => return util::session::lock(),
-            VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
+            VK_UP if !shift => return wins::resize(front, true),
+            VK_DOWN if !shift => return wins::resize(front, false),
+            VK_LEFT if !shift => return self.act(Act::Snap(front, Tile::Left), self.keyboard()),
+            VK_RIGHT if !shift => return self.act(Act::Snap(front, Tile::Right), self.keyboard()),
+            VK_LEFT if shift => return self.act(Act::Snap(front, Tile::TopLeft), self.keyboard()),
+            VK_RIGHT if shift => return self.act(Act::Snap(front, Tile::TopRight), self.keyboard()),
+            VK_UP if shift => return self.act(Act::Snap(front, Tile::Maximize), self.keyboard()),
+            VK_DOWN if shift => return self.act(Act::Snap(front, Tile::Center), self.keyboard()),
             VK_S if shift => "ms-screenclip:",
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",

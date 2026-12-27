@@ -186,6 +186,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 
 /// Corner radius of the glass.
 pub fn radius(w: &What, h: f32) -> f32 {
+    // Callers that know the settings multiply by `look.radius`; the defaults stay here.
     match w {
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) => 18.0,
@@ -194,6 +195,11 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
+}
+
+/// Corner radius honouring the Appearance Studio setting.
+pub fn radius_of(st: &State, w: &What, h: f32) -> f32 {
+    radius(w, h) * st.cfg.look.radius
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {

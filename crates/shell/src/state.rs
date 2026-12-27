@@ -64,6 +64,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    /// Snap / close actions for one open window.
+    Window(isize),
     Bar,
     Power,
     /// The languages to choose from.
@@ -125,6 +127,9 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Opacity,
+    Radius,
+    Scale,
     IconSize,
 }
 
@@ -173,6 +178,10 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// Snap or tile a window into a region of its monitor.
+    Snap(isize, smooth_core::snap::Tile),
+    /// Run a command typed after `>` in Start.
+    Run(String),
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -338,6 +347,8 @@ pub enum Pill {
     Toast,
     Shot,
     Code,
+    /// Temperature crossed the warning threshold.
+    Heat,
     Timer,
     Media,
     /// When it starts, and its title.
@@ -441,7 +452,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: Palette::new(true, accent, cfg.look.tint_strength()),
             cfg,
             look,
             accent,
@@ -604,6 +615,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if self.heat_alert().is_some_and(|a| a.level == smooth_core::thermal::Level::Hot) {
+            Pill::Heat
         } else if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
@@ -617,6 +630,14 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    /// Temperature warning from the latest sample, when the setting is on.
+    pub fn heat_alert(&self) -> Option<smooth_core::thermal::Alert> {
+        if !self.cfg.alerts.thermal {
+            return None;
+        }
+        let r = smooth_core::thermal::Reading { cpu_c: self.stats.cpu_temp, gpu_c: self.stats.gpu_temp, gpu_util: self.stats.gpu_util, disk: self.stats.disk_temp };
+        smooth_core::thermal::alert(&r, smooth_core::thermal::Limits { warn_c: self.cfg.alerts.thermal_warn, hot_c: self.cfg.alerts.thermal_hot })
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

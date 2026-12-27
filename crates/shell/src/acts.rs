@@ -138,6 +138,20 @@ impl App {
                 self.dirty |= topic::ALL;
                 self.after(Tick::Windows, 200);
             }
+            Act::Snap(h, tile) => {
+                self.close(false);
+                if !wins::tile(h, tile) {
+                    self.say(tr("That did not work"), tr("Windows did not allow it"));
+                }
+            }
+            Act::Run(cmd) => {
+                self.expect();
+                self.close(false);
+                util::thread("run", move || {
+                    // `cmd /c start` opens without leaving a console behind.
+                    let _ = util::run("cmd.exe", &format!("/c start \"\" {cmd}"), false);
+                });
+            }
 
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {

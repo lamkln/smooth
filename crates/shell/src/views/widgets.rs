@@ -27,7 +27,11 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Cpu => {
+                let gpu = st.stats.gpu_util.is_some() || st.stats.gpu_temp.is_some() || !st.stats.gpu_name.is_empty();
+                (340.0, PAD * 2.0 + 30.0 + 92.0 + if gpu { 42.0 } else { 0.0 } + 34.0 + TOP as f32 * 38.0)
+            }
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -76,7 +80,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            let heat = st.stats.cpu_temp.map(|t| format!("{t:.0}°")).unwrap_or_default();
+            title(ui, &mut a, tr("Processor"), &heat);
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);
@@ -87,6 +92,21 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 h.insert(0, 0.0);
             }
             ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
+            if st.stats.gpu_util.is_some() || st.stats.gpu_temp.is_some() || !st.stats.gpu_name.is_empty() {
+                let mut row = a.cut_top(34.0);
+                a.cut_top(8.0);
+                ui.card(row);
+                row = row.inset(14.0, 0.0);
+                let name = if st.stats.gpu_name.is_empty() { tr("GPU") } else { st.stats.gpu_name.as_str() };
+                ui.text(name, row.cut_left(row.w * 0.55), 12.5, 400, c.dim);
+                let right = match (st.stats.gpu_util, st.stats.gpu_temp) {
+                    (Some(u), Some(t)) => format!("{}  {t:.0}°", percent(u)),
+                    (Some(u), None) => percent(u),
+                    (None, Some(t)) => format!("{t:.0}°"),
+                    _ => String::new(),
+                };
+                ui.right(&right, row, 13.0, 600, if st.heat_alert().is_some_and(|a| a.source == smooth_core::thermal::Source::Gpu) { c.warn } else { c.text });
+            }
             top(ui, a, false);
         }
         Island::Network => {
@@ -482,7 +502,9 @@ fn app_windows(ui: &mut Ui, id: &str) {
         if on {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
+        let s = ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd));
+        s.role = Role::Radio(on);
+        s.alt = Act::Open(What::Menu(Menu::Window(w.hwnd)));
         preview(ui, w, r, true, player);
     }
 }

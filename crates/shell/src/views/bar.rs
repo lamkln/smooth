@@ -128,6 +128,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
+            Pill::Heat => (tr("Overheating").into(), Act::Toggle(What::Widget(Island::Cpu))),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
@@ -337,6 +338,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            if let Some(t) = st.stats.cpu_temp.or(st.stats.gpu_temp) {
+                f.gap(6.0);
+                let hot = st.heat_alert().is_some();
+                f.sized(&format!("{:.0}°", t), "88°", 12.5, 400, if hot { c.warn } else { c.dim });
+            } else if let Some(g) = st.stats.gpu_util {
+                f.gap(6.0);
+                f.sized(&format!("GPU {}", percent(g)), "GPU 88%", 12.5, 400, c.dim);
+            }
             f.gap(8.0);
             f.add(52.0, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
@@ -717,6 +726,21 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(12.0);
             f.sized(&percent(v), "100%", 13.0, 600, c.text);
             f.gap(16.0);
+        }
+        Pill::Heat => {
+            let Some(a) = st.heat_alert() else { return };
+            let who = match a.source {
+                smooth_core::thermal::Source::Cpu => tr("CPU"),
+                smooth_core::thermal::Source::Gpu => tr("GPU"),
+                smooth_core::thermal::Source::Disk(_) => tr("Disk"),
+            };
+            f.gap(16.0);
+            f.icon(g::BOLT, 15.0, c.warn);
+            f.gap(10.0);
+            f.text(tr("Overheating"), 13.0, 600, c.warn);
+            f.gap(8.0);
+            f.text(&format!("{who} {:.0}°", a.celsius), 12.5, 400, c.dim);
+            f.gap(18.0);
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;

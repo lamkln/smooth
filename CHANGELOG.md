@@ -3,6 +3,32 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0
+
+Fork of [fursonek/smooth](https://github.com/fursonek/smooth) for `lamkln/smooth` (for 72773737x). Upstream remains credited;
+updates and releases come from this repository.
+
+### New
+
+- **Thermal & GPU island.** The processor island can show CPU and GPU temperature and GPU load when Windows exposes them (PDH,
+  ACPI, DXGI, disk SMART). When something runs hot, the pill shows an overheat warning. Switch it under Settings → Notifications.
+- **Smart Game Mode.** Full-screen games still hide the bar; Quick settings and Settings → General also have a manual Game Mode that
+  hides the bar and pauses polling until you turn it off.
+- **Power-user Start.** Fuzzy ranking forgives a typo. Type conversions (`50 usd to thb`, `100 km to mi`, `35c to f`, `0xff`,
+  `255 to hex`), `> command` to run something, close a window by typing `close …`, and snap the front window from search.
+- **Window tiling.** Snap left / right / center (70%) / maximize / quadrants from a window preview’s right-click menu, from search,
+  and with Win+←/→ (and Win+Shift+arrows for quadrants, maximize and center) when Smooth carries those keys.
+- **Appearance Studio.** Settings → Appearance has curated presets — Adaptive Glass, Frosted Dark, Crisp Light, Obsidian Minimal —
+  plus sliders for tint, opacity, corner radius and bar scale.
+- **Thai.** Smooth speaks ภาษาไทย. Seventeen languages in all.
+- **CI artifact.** Every push and pull request builds `smooth.exe` on `windows-latest` and uploads it as the `smooth-x64` artifact,
+  so you can download a fresh build without compiling locally.
+
+### Better
+
+- Auto-update looks at `lamkln/smooth` releases.
+- Search ranking is a little sharper for near misses.
+
 ## 0.6.0
 
 ### New
